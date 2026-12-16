@@ -871,3 +871,146 @@
 
     setTimeout(() => clearInterval(timer), 30000);
 })();
+/* V6 - Opponent damage against both attackers */
+(() => {
+    if (window !== window.top) return;
+
+    function start() {
+        const root = document.getElementById('du-root');
+        const layout = document.getElementById('du-layout');
+
+        if (!root || !layout) return false;
+
+        const frame = layout.querySelector('iframe');
+        if (!frame) return false;
+
+        const output = document.createElement('div');
+
+        output.id = 'du-incoming';
+        output.style.cssText = `
+            display:grid;
+            grid-template-columns:repeat(2,minmax(0,1fr));
+            gap:12px;
+            max-width:780px;
+            margin:12px 0;
+        `;
+
+        document.getElementById('du-moves').after(output);
+
+        function update() {
+            try {
+                const child = frame.contentWindow;
+
+                const attackers = [
+                    new window.Pokemon(window.jQuery('#p1')),
+                    new child.Pokemon(child.jQuery('#p1'))
+                ];
+
+                output.replaceChildren();
+
+                attackers.forEach((attacker, i) => {
+                    const opponent = new window.Pokemon(
+                        window.jQuery('#p2')
+                    );
+
+                    const field = new window.Field();
+
+                    const results = window.calculateAllMoves(
+                        attacker, opponent, field
+                    )[1];
+
+                    const box = document.createElement('div');
+                    const title = document.createElement('strong');
+
+                    title.textContent =
+                        opponent.name + ' vs. Attacker ' +
+                        (i === 0 ? 'A' : 'B');
+
+                    box.appendChild(title);
+
+                    opponent.moves.forEach((move, j) => {
+                        const row = document.createElement('div');
+
+                        row.style.cssText =
+                            'display:flex;align-items:center;gap:8px';
+
+                        const button = document.createElement('button');
+                        button.textContent = move.name;
+                        button.style.width = '130px';
+
+                        const damage = results[j].damage;
+
+                        const rolls = Array.isArray(damage)
+                            ? damage : [damage];
+
+                        const text = document.createElement('span');
+
+                        if (rolls.length &&
+                            rolls.every(Number.isFinite) &&
+                            (move.hits == null || move.hits === 1) &&
+                            opponent.ability !== 'Parental Bond') {
+
+                            const min = Math.min(...rolls);
+                            const max = Math.max(...rolls);
+                            const hp = attacker.maxHP;
+
+                            text.textContent =
+                                (min / hp * 100).toFixed(1) +
+                                ' - ' +
+                                (max / hp * 100).toFixed(1) +
+                                '%';
+                        } else {
+                            text.textContent = 'Unsupported';
+                        }
+
+                        row.append(button, text);
+                        box.appendChild(row);
+                    });
+
+                    output.appendChild(box);
+                });
+
+            } catch (error) {
+                output.textContent =
+                    'Incoming damage unavailable: ' +
+                    error.message;
+            }
+        }
+
+        let timer;
+
+        function schedule() {
+            clearTimeout(timer);
+            timer = setTimeout(update, 250);
+        }
+
+        function bindFrame() {
+            ['change', 'input', 'click', 'keyup']
+                .forEach(event => {
+                    frame.contentDocument.addEventListener(
+                        event, schedule, true
+                    );
+                });
+
+            schedule();
+        }
+
+        ['change', 'input', 'click', 'keyup']
+            .forEach(event => {
+                document.addEventListener(
+                    event, schedule, true
+                );
+            });
+
+        frame.addEventListener('load', bindFrame);
+        bindFrame();
+
+        return true;
+    }
+
+    const timer = setInterval(() => {
+        if (start()) clearInterval(timer);
+    }, 500);
+
+    setTimeout(() => clearInterval(timer), 30000);
+})();
