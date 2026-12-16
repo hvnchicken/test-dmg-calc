@@ -1700,3 +1700,483 @@
         30000
     );
 })();
+/* V9 - Chicken Test branding and readable damage rolls */
+(() => {
+    if (window !== window.top) return;
+
+    const $ = id => document.getElementById(id);
+
+    /* =====================================
+       CUSTOM BRANDING
+       ===================================== */
+
+    function customize() {
+
+        document.title = 'Chicken Test - VGC Calculator';
+
+        const logo = document.querySelector('.header-logo');
+
+        if (logo) {
+            logo.innerHTML = `
+                <a href="./" style="
+                    font-size: 20px;
+                    font-weight: bold;
+                    text-decoration: none;
+                    color: inherit;
+                ">🐔 Chicken Test</a>
+            `;
+        }
+
+        document.querySelectorAll('.header .nav a')
+            .forEach(link => {
+
+                if (link.textContent.trim() === 'Home') {
+                    link.href = './';
+                }
+
+                if (link.textContent.trim() === 'GitHub Page') {
+                    link.href =
+                        'https://github.com/hvnchicken/test-dmg-calc';
+                }
+            });
+
+        const wrapper = document.querySelector('body > .wrapper');
+
+        if (!wrapper) return;
+
+        const paragraphs = [...wrapper.children]
+            .filter(node => node.tagName === 'P');
+
+        paragraphs.forEach(p => {
+            const text = p.textContent.trim();
+
+            if (
+                text.includes('calculator maintainenance by') ||
+                text.includes('calculator maintenance by') ||
+                text.includes('Regulation M-D') ||
+                text.includes('If you like what we do here')
+            ) {
+                p.style.display = 'none';
+            }
+
+            if (!text && p.querySelector('br')) {
+                p.style.display = 'none';
+            }
+        });
+
+        if (!$('chicken-intro')) {
+
+            const intro = document.createElement('p');
+
+            intro.id = 'chicken-intro';
+            intro.textContent = 'hallo chicken test';
+            intro.style.margin = '12px 0';
+
+            const separator = wrapper.querySelector('hr');
+
+            if (separator) separator.after(intro);
+        }
+
+        if (!$('chicken-credits')) {
+
+            const credits = document.createElement('footer');
+
+            credits.id = 'chicken-credits';
+
+            credits.style.cssText = `
+                clear: both;
+                padding: 20px 0;
+                margin-top: 20px;
+                border-top: 1px solid #444;
+                font-size: 11px;
+                opacity: .7;
+            `;
+
+            credits.innerHTML = `
+                Based on
+                <a href="https://github.com/nerd-of-now/NCP-VGC-Damage-Calculator">
+                    Nerd of Now's NCP VGC Damage Calculator
+                </a>
+                and previous contributors.
+                |
+                <a href="https://github.com/hvnchicken/test-dmg-calc/blob/main/LICENSE">
+                    MIT License & Copyright
+                </a>
+            `;
+
+            wrapper.appendChild(credits);
+        }
+    }
+
+    /* =====================================
+       DAMAGE ROLL FORMATTING
+       ===================================== */
+
+    function setupDamageRolls() {
+
+        const raw = $('du-final-double-rolls');
+        const outgoing = $('du-moves');
+        const layout = $('du-layout');
+
+        if (!raw || !outgoing || !layout) return false;
+
+        if ($('chicken-damage-rolls')) return true;
+
+        const frame = layout.querySelector('iframe');
+
+        if (!frame) return false;
+
+        const style = document.createElement('style');
+
+        style.textContent = `
+            #chicken-damage-rolls {
+                font-size: 11px;
+                line-height: 1.6;
+                margin: 8px 0 12px;
+                overflow-wrap: anywhere;
+            }
+
+            #chicken-damage-rolls .roll-group {
+                margin: 7px 0;
+            }
+
+            #chicken-damage-rolls .roll-title {
+                font-weight: bold;
+                margin-bottom: 2px;
+            }
+
+            #chicken-damage-rolls .attacker-a {
+                color: #9abce4;
+            }
+
+            #chicken-damage-rolls .attacker-b {
+                color: #d4b68c;
+            }
+
+            body:not(.dark)
+            #chicken-damage-rolls .attacker-a {
+                color: #245c98;
+            }
+
+            body:not(.dark)
+            #chicken-damage-rolls .attacker-b {
+                color: #92601f;
+            }
+
+            #chicken-damage-rolls details {
+                margin: 6px 0;
+            }
+
+            #chicken-damage-rolls summary {
+                cursor: pointer;
+            }
+
+            #chicken-combined-frequency {
+                color: inherit;
+                opacity: .85;
+            }
+        `;
+
+        document.head.appendChild(style);
+
+        const output = document.createElement('div');
+
+        output.id = 'chicken-damage-rolls';
+
+        output.innerHTML = `
+            <div class="roll-group" id="chicken-group-a">
+                <div class="roll-title attacker-a"
+                    id="chicken-title-a"></div>
+                <div id="chicken-rolls-a"></div>
+            </div>
+
+            <div class="roll-group" id="chicken-group-b">
+                <div class="roll-title attacker-b"
+                    id="chicken-title-b"></div>
+                <div id="chicken-rolls-b"></div>
+            </div>
+
+            <div class="roll-group">
+                <div class="roll-title">
+                    Combined damage rolls
+                </div>
+
+                <div id="chicken-combined-frequency"></div>
+            </div>
+
+            <details>
+                <summary id="chicken-roll-summary">
+                    Show all combined damage rolls
+                </summary>
+
+                <div id="chicken-all-rolls"></div>
+            </details>
+        `;
+
+        raw.after(output);
+
+        function selectedAttack(index) {
+
+            const group = outgoing.children[index];
+
+            if (!group) return 0;
+
+            const buttons = [
+                ...group.querySelectorAll('button')
+            ];
+
+            const active = buttons.findIndex(
+                button => button.classList.contains('active')
+            );
+
+            return active < 0 ? 0 : active;
+        }
+
+        function calculateAttacker(index) {
+
+            const child = frame.contentWindow;
+
+            const mons = [
+                new window.Pokemon(
+                    window.jQuery('#p1')
+                ),
+
+                new child.Pokemon(
+                    child.jQuery('#p1')
+                ),
+
+                new window.Pokemon(
+                    window.jQuery('#p2')
+                )
+            ];
+
+            const attacker = mons[index];
+            const ally = mons[1 - index];
+            const opponent = mons[2];
+
+            const field = new window.Field();
+
+            const which = index === 0 ? 'a' : 'b';
+
+            const originalGetSide = field.getSide;
+
+            field.getSide = function(i) {
+
+                const side = originalGetSide.call(this, i);
+
+                if (i === 1) {
+
+                    side.isHelpingHand = !!(
+                        side.isHelpingHand ||
+                        $('du-help-' + which)?.checked
+                    );
+
+                    side.isSingleTarget = !!(
+                        side.isSingleTarget ||
+                        $('du-single-' + which)?.checked
+                    );
+                }
+
+                return side;
+            };
+
+            if (
+                typeof window.checkIntimidate === 'function' &&
+                typeof field.getNeutralGas === 'function' &&
+                !field.getNeutralGas() &&
+                ally.ability === 'Intimidate' &&
+                ally.abilityOn
+            ) {
+                window.checkIntimidate(ally, opponent);
+            }
+
+            const moveIndex = selectedAttack(index);
+
+            const results = window.calculateAllMoves(
+                attacker,
+                opponent,
+                field
+            )[0];
+
+            const result = results[moveIndex];
+
+            const rolls = Array.isArray(result.damage)
+                ? result.damage.slice()
+                : [result.damage];
+
+            if (
+                !rolls.length ||
+                rolls.some(d =>
+                    !Number.isInteger(d) || d < 0
+                )
+            ) {
+                throw new Error('Unsupported damage rolls');
+            }
+
+            return {
+                name: attacker.name,
+                move: attacker.moves[moveIndex].name,
+                rolls
+            };
+        }
+
+        function refresh() {
+
+            const text = raw.textContent.trim();
+
+            // Use the existing combined damage result.
+            if (!/^\(\d+(?:,\s*\d+)*\)$/.test(text)) {
+
+                output.style.display = 'none';
+                raw.style.display = '';
+
+                return;
+            }
+
+            const combined = text
+                .slice(1, -1)
+                .split(',')
+                .map(Number)
+                .sort((a, b) => a - b);
+
+            const frequency = new Map();
+
+            combined.forEach(damage => {
+
+                frequency.set(
+                    damage,
+                    (frequency.get(damage) || 0) + 1
+                );
+            });
+
+            $('chicken-combined-frequency').textContent =
+                [...frequency.entries()]
+                    .map(([damage, count]) =>
+                        damage + '×' + count
+                    )
+                    .join(', ');
+
+            $('chicken-all-rolls').textContent =
+                '(' + combined.join(', ') + ')';
+
+            $('chicken-roll-summary').textContent =
+                'Show all ' + combined.length +
+                ' combined damage rolls';
+
+            try {
+
+                const a = calculateAttacker(0);
+                const b = calculateAttacker(1);
+
+                // Verify the individual rolls match
+                // the existing combined calculation.
+
+                const check = [];
+
+                for (const x of a.rolls) {
+                    for (const y of b.rolls) {
+                        check.push(x + y);
+                    }
+                }
+
+                check.sort((x, y) => x - y);
+
+                const matches =
+                    check.length === combined.length &&
+                    check.every(
+                        (value, index) =>
+                            value === combined[index]
+                    );
+
+                if (!matches) {
+                    throw new Error(
+                        'Individual rolls do not match combined result'
+                    );
+                }
+
+                $('chicken-title-a').textContent =
+                    'Attacker A — ' + a.name +
+                    ' (' + a.move + ')';
+
+                $('chicken-rolls-a').textContent =
+                    '(' + a.rolls.join(', ') + ')';
+
+                $('chicken-title-b').textContent =
+                    'Attacker B — ' + b.name +
+                    ' (' + b.move + ')';
+
+                $('chicken-rolls-b').textContent =
+                    '(' + b.rolls.join(', ') + ')';
+
+                $('chicken-group-a').style.display = '';
+                $('chicken-group-b').style.display = '';
+
+            } catch (error) {
+
+                // Keep the original combined rolls available
+                // if the individual breakdown cannot be verified.
+
+                $('chicken-group-a').style.display = 'none';
+                $('chicken-group-b').style.display = 'none';
+
+                console.warn(
+                    'Damage roll breakdown:', error
+                );
+            }
+
+            raw.style.display = 'none';
+            output.style.display = '';
+        }
+
+        let timer;
+
+        function schedule() {
+
+            clearTimeout(timer);
+
+            timer = setTimeout(refresh, 100);
+        }
+
+        const observer = new MutationObserver(schedule);
+
+        observer.observe(raw, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+
+        schedule();
+
+        return true;
+    }
+
+    /* =====================================
+       INITIALIZATION
+       ===================================== */
+
+    function start() {
+
+        customize();
+
+        const timer = setInterval(() => {
+
+            if (setupDamageRolls()) {
+                clearInterval(timer);
+            }
+
+        }, 500);
+
+        setTimeout(() => clearInterval(timer), 30000);
+    }
+
+    if (document.readyState === 'loading') {
+
+        document.addEventListener(
+            'DOMContentLoaded',
+            start
+        );
+
+    } else {
+        start();
+    }
+})();
