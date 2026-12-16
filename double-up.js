@@ -653,3 +653,221 @@
       document.body).prepend(message);
   });
 })();
+/* Double-Up V5 - Layout improvements */
+(() => {
+    if (window !== window.top) return;
+
+    function applyLayout() {
+        const root = document.getElementById('du-root');
+        const layout = document.getElementById('du-layout');
+
+        if (!root || !layout) return false;
+        if (document.getElementById('du-v5-style')) return true;
+
+        const css = document.createElement('style');
+        css.id = 'du-v5-style';
+        css.textContent = `
+            #du-layout {
+                gap: 7px !important;
+                align-items: start !important;
+            }
+
+            #du-layout iframe {
+                border: none !important;
+                overflow: hidden !important;
+                min-height: 0 !important;
+                display: block;
+                width: 100% !important;
+            }
+
+            #du-root {
+                margin: 8px 0 !important;
+            }
+
+            #du-root h3 {
+                display: none;
+            }
+
+            #du-moves {
+                gap: 7px !important;
+                max-width: none !important;
+                width: 53%;
+                margin-bottom: 12px;
+            }
+
+            #du-moves button {
+                width: 130px;
+                min-height: 24px;
+                border-radius: 2px;
+            }
+
+            #du-summary {
+                font-size: 13px;
+                line-height: 1.5;
+                margin: 8px 0;
+            }
+
+            #du-root details {
+                margin: 5px 0;
+            }
+
+            #du-root .note {
+                font-size: 10px;
+                opacity: .7;
+            }
+
+            .du-original-result[hidden] {
+                display: none !important;
+            }
+
+            @media (max-width: 1300px) {
+                #du-moves {
+                    width: 100%;
+                }
+            }
+        `;
+        document.head.appendChild(css);
+
+        // Hide duplicated original damage results.
+        const original = [
+            ...document.querySelectorAll(
+                '.move-result-group, .main-result-group'
+            )
+        ];
+
+        original.forEach(node => {
+            node.classList.add('du-original-result');
+            node.hidden = true;
+        });
+
+        // Keep original calculations accessible.
+        const toggle = document.createElement('button');
+        toggle.textContent = 'Show original calculator results';
+
+        toggle.onclick = () => {
+            const show = original.some(node => node.hidden);
+            original.forEach(node => node.hidden = !show);
+
+            toggle.textContent = show
+                ? 'Hide original calculator results'
+                : 'Show original calculator results';
+        };
+
+        // Move extra controls into a collapsible section.
+        const advanced = document.createElement('details');
+        const summary = document.createElement('summary');
+
+        summary.textContent = 'Advanced settings / Import';
+        advanced.appendChild(summary);
+
+        const help = document.getElementById('du-help-a');
+        const paste = document.getElementById('du-paste-url');
+
+        if (help) advanced.appendChild(help.closest('div'));
+        if (paste) advanced.appendChild(paste.closest('div'));
+
+        advanced.appendChild(toggle);
+
+        const note = root.querySelector('.note');
+        root.insertBefore(advanced, note || null);
+
+        // Remove the scrollbar from Attacker B.
+        const frame = layout.querySelector('iframe');
+
+        function fixFrame() {
+            if (!frame) return;
+
+            try {
+                const doc = frame.contentDocument;
+                const panel = doc.querySelector('#p1');
+
+                if (!panel) return;
+
+                if (!doc.getElementById('du-v5-frame')) {
+                    const style = doc.createElement('style');
+                    style.id = 'du-v5-frame';
+
+                    style.textContent = `
+                        html, body {
+                            overflow: hidden !important;
+                            margin: 0 !important;
+                            padding: 0 !important;
+                            min-width: 0 !important;
+                        }
+
+                        body > .wrapper {
+                            width: 100% !important;
+                            max-width: none !important;
+                            min-width: 0 !important;
+                            padding: 0 !important;
+                            margin: 0 !important;
+                        }
+
+                        #p1 {
+                            width: 100% !important;
+                            box-sizing: border-box !important;
+                        }
+
+                        #p1-team-name {
+                            width: 86px !important;
+                        }
+                    `;
+
+                    doc.head.appendChild(style);
+
+                    let timer;
+
+                    const resize = () => {
+                        clearTimeout(timer);
+                        timer = setTimeout(() => {
+                            let height =
+                                panel.getBoundingClientRect().bottom;
+
+                            const dropdown = doc.querySelector(
+                                '.select2-drop-active'
+                            );
+
+                            if (dropdown) {
+                                height = Math.max(
+                                    height,
+                                    dropdown.getBoundingClientRect().bottom
+                                );
+                            }
+
+                            frame.style.height =
+                                Math.ceil(height + 8) + 'px';
+                        }, 100);
+                    };
+
+                    new ResizeObserver(resize).observe(panel);
+
+                    new MutationObserver(resize).observe(doc.body, {
+                        childList: true,
+                        subtree: true,
+                        attributes: true
+                    });
+
+                    doc.addEventListener('click', resize);
+                    doc.addEventListener('change', resize);
+
+                    resize();
+                }
+            } catch (error) {
+                console.warn('Layout adjustment:', error);
+            }
+        }
+
+        if (frame) {
+            frame.addEventListener('load', fixFrame);
+            fixFrame();
+        }
+
+        return true;
+    }
+
+    const timer = setInterval(() => {
+        if (applyLayout()) clearInterval(timer);
+    }, 300);
+
+    setTimeout(() => clearInterval(timer), 30000);
+})();
