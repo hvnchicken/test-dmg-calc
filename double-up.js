@@ -1014,3 +1014,689 @@
 
     setTimeout(() => clearInterval(timer), 30000);
 })();
+/* V7 + V8 - Interactive matchups and native KO formatting */
+(() => {
+    if (window !== window.top) return;
+
+    function start() {
+        const $ = id => document.getElementById(id);
+
+        const outgoing = $('du-moves');
+        const layout = $('du-layout');
+
+        if (!outgoing || !layout) return false;
+        if ($('du-final-results')) return true;
+
+        const frame = layout.querySelector('iframe');
+        if (!frame) return false;
+
+        const child = frame.contentWindow;
+
+        if (!child.Pokemon || !child.jQuery) return false;
+
+        const style = document.createElement('style');
+
+        style.textContent = `
+            #du-moves,
+            #du-incoming,
+            #du-summary,
+            #du-selected-result,
+            #du-v8-results {
+                display: none !important;
+            }
+
+            #du-final-grid {
+                display: grid;
+                grid-template-columns:
+                    repeat(2, minmax(0, 1fr));
+                gap: 14px 24px;
+                max-width: 900px;
+                margin: 8px 0 16px;
+            }
+
+            #du-final-grid .matchup {
+                min-width: 0;
+            }
+
+            #du-final-grid .matchup-title {
+                margin-bottom: 4px;
+                font-size: 11px;
+            }
+
+            #du-final-grid .move-row {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }
+
+            #du-final-grid button {
+                width: 130px;
+                min-height: 23px;
+                flex-shrink: 0;
+                background: #303238;
+                border: 1px solid #838588;
+                border-radius: 0;
+                cursor: pointer;
+                font: inherit;
+            }
+
+            #du-final-grid .move-row:first-of-type button {
+                border-radius: 5px 5px 0 0;
+            }
+
+            #du-final-grid .move-row:last-of-type button {
+                border-radius: 0 0 5px 5px;
+            }
+
+            #du-final-grid button.paired {
+                background: #555;
+            }
+
+            #du-final-grid button.selected {
+                background: #666;
+                font-weight: bold;
+                outline: 1px solid #ccc;
+            }
+
+            #du-final-results .damage-line {
+                font-size: 13px;
+                font-weight: bold;
+                line-height: 1.5;
+                margin: 8px 0 4px;
+            }
+
+            #du-final-results .damage-rolls {
+                font-size: 11px;
+                line-height: 1.5;
+                overflow-wrap: anywhere;
+                margin-bottom: 10px;
+            }
+
+            #du-final-results .result-label {
+                font-size: 10px;
+                opacity: .7;
+                margin-top: 12px;
+            }
+
+            @media (max-width: 600px) {
+                #du-final-grid {
+                    gap: 8px;
+                }
+
+                #du-final-grid button {
+                    width: 95px;
+                }
+            }
+        `;
+
+        document.head.appendChild(style);
+
+        const output = document.createElement('div');
+        output.id = 'du-final-results';
+
+        output.innerHTML = `
+            <div id="du-final-grid"></div>
+
+            <div class="result-label">
+                Selected move
+            </div>
+
+            <div class="damage-line"
+                id="du-final-single"></div>
+
+            <div class="damage-rolls"
+                id="du-final-single-rolls"></div>
+
+            <div class="result-label">
+                Combined double-up damage
+            </div>
+
+            <div class="damage-line"
+                id="du-final-double"></div>
+
+            <div class="damage-rolls"
+                id="du-final-double-rolls"></div>
+
+            <div class="damage-rolls"
+                id="du-final-ko-count"></div>
+        `;
+
+        outgoing.before(output);
+
+        const grid = $('du-final-grid');
+
+        let focused = {
+            attacker: 0,
+            reverse: false,
+            move: 0
+        };
+
+        function getPokemon() {
+            const w = frame.contentWindow;
+
+            return [
+                new window.Pokemon(
+                    window.jQuery('#p1')
+                ),
+                new w.Pokemon(
+                    w.jQuery('#p1')
+                ),
+                new window.Pokemon(
+                    window.jQuery('#p2')
+                )
+            ];
+        }
+
+        function percent(value, hp) {
+            return (
+                Math.floor(value / hp * 1000) / 10
+            ).toFixed(1);
+        }
+
+        function damageRange(rolls, hp) {
+            const min = Math.min(...rolls);
+            const max = Math.max(...rolls);
+
+            return min + '-' + max + ' (' +
+                percent(min, hp) + ' - ' +
+                percent(max, hp) + '%)';
+        }
+
+        function probabilityText(p) {
+            if (p < 0.001) return '<0.1%';
+            if (p > 0.999) return '>99.9%';
+
+            return Number(
+                (p * 100).toFixed(1)
+            ) + '%';
+        }
+
+        function koText(rolls, hp, doubleUp = false) {
+            if (hp <= 0) {
+                return 'target already fainted';
+            }
+
+            if (!rolls.some(d => d > 0)) {
+                return 'no damage';
+            }
+
+            const frequency = new Map();
+
+            for (const damage of rolls) {
+                frequency.set(
+                    damage,
+                    (frequency.get(damage) || 0) + 1
+                );
+            }
+
+            let distribution = new Map([[0, 1]]);
+
+            const minimum = Math.min(...rolls);
+
+            for (let hits = 1; hits <= 9; hits++) {
+                const next = new Map();
+
+                for (const [total, probability]
+                    of distribution) {
+
+                    for (const [damage, count]
+                        of frequency) {
+
+                        const sum = Math.min(
+                            hp, total + damage
+                        );
+
+                        const chance =
+                            probability * count /
+                            rolls.length;
+
+                        next.set(
+                            sum,
+                            (next.get(sum) || 0) + chance
+                        );
+                    }
+                }
+
+                distribution = next;
+
+                const chance =
+                    distribution.get(hp) || 0;
+
+                if (chance > 0) {
+                    const label = doubleUp
+                        ? 'KO in ' + hits + ' turn' +
+                            (hits === 1 ? '' : 's')
+                        : hits === 1
+                            ? 'OHKO'
+                            : hits + 'HKO';
+
+                    if (minimum * hits >= hp) {
+                        return 'guaranteed ' + label;
+                    }
+
+                    return probabilityText(chance) +
+                        ' chance to ' + label;
+                }
+            }
+
+            return 'no KO within 9 ' +
+                (doubleUp ? 'double-up turns' : 'hits');
+        }
+
+        function getRolls(result, move, source) {
+            if (
+                !result ||
+                move.isOHKO ||
+                ['Pain Split', 'Endeavor']
+                    .includes(move.name) ||
+                (move.hits != null && move.hits !== 1) ||
+                source.ability === 'Parental Bond'
+            ) {
+                return null;
+            }
+
+            const rolls = Array.isArray(result.damage)
+                ? result.damage.slice()
+                : [result.damage];
+
+            if (
+                !rolls.length ||
+                rolls.some(d =>
+                    !Number.isInteger(d) || d < 0
+                )
+            ) {
+                return null;
+            }
+
+            return rolls;
+        }
+
+        function calculate(index, reverse) {
+            const mons = getPokemon();
+
+            const attacker = mons[index];
+            const ally = mons[1 - index];
+            const opponent = mons[2];
+
+            const source = reverse
+                ? opponent : attacker;
+
+            const target = reverse
+                ? attacker : opponent;
+
+            const maxHP = target.maxHP;
+            const currentHP = target.curHP;
+
+            const field = new window.Field();
+
+            if (!reverse) {
+                const which = index === 0 ? 'a' : 'b';
+
+                const originalGetSide = field.getSide;
+
+                field.getSide = function(i) {
+                    const side =
+                        originalGetSide.call(this, i);
+
+                    if (i === 1) {
+                        side.isHelpingHand = !!(
+                            side.isHelpingHand ||
+                            $('du-help-' + which)?.checked
+                        );
+
+                        side.isSingleTarget = !!(
+                            side.isSingleTarget ||
+                            $('du-single-' + which)?.checked
+                        );
+                    }
+
+                    return side;
+                };
+
+                if (
+                    typeof window.checkIntimidate
+                        === 'function' &&
+                    typeof field.getNeutralGas
+                        === 'function' &&
+                    !field.getNeutralGas() &&
+                    ally.ability === 'Intimidate' &&
+                    ally.abilityOn
+                ) {
+                    window.checkIntimidate(
+                        ally, opponent
+                    );
+                }
+            }
+
+            const results = window.calculateAllMoves(
+                attacker, opponent, field
+            )[reverse ? 1 : 0];
+
+            return source.moves.map((move, j) => ({
+                source,
+                target,
+                move,
+                maxHP,
+                currentHP,
+                rolls: getRolls(
+                    results[j], move, source
+                ),
+                description:
+                    results[j]?.description ||
+                    results[j]?.desc
+            }));
+        }
+
+        function selectedAttack(index) {
+            const group = outgoing.children[index];
+
+            if (!group) return 0;
+
+            const buttons = [
+                ...group.querySelectorAll('button')
+            ];
+
+            const active = buttons.findIndex(
+                button =>
+                    button.classList.contains('active')
+            );
+
+            return active < 0 ? 0 : active;
+        }
+
+        function description(result) {
+            if (
+                typeof result.description === 'string' &&
+                result.description.includes(' vs. ')
+            ) {
+                return result.description.split(':')[0];
+            }
+
+            const item =
+                result.source.item &&
+                result.source.item !== 'None'
+                    ? result.source.item + ' '
+                    : '';
+
+            return item +
+                result.source.name + ' ' +
+                result.move.name + ' vs. ' +
+                result.target.name;
+        }
+
+        function renderGroup(results, index, reverse) {
+            const box = document.createElement('div');
+            box.className = 'matchup';
+
+            const side = index === 0 ? 'A' : 'B';
+
+            const title = document.createElement('div');
+            title.className = 'matchup-title';
+
+            title.textContent = reverse
+                ? results[0].source.name +
+                    ' → Attacker ' + side
+                : 'Attacker ' + side + ': ' +
+                    results[0].source.name +
+                    ' → Opponent';
+
+            box.appendChild(title);
+
+            results.forEach((result, j) => {
+                const row = document.createElement('div');
+                row.className = 'move-row';
+
+                const button =
+                    document.createElement('button');
+
+                button.type = 'button';
+                button.textContent = result.move.name;
+
+                if (
+                    !reverse &&
+                    selectedAttack(index) === j
+                ) {
+                    button.classList.add('paired');
+                }
+
+                if (
+                    focused.attacker === index &&
+                    focused.reverse === reverse &&
+                    focused.move === j
+                ) {
+                    button.classList.add('selected');
+                }
+
+                button.onclick = () => {
+                    focused = {
+                        attacker: index,
+                        reverse,
+                        move: j
+                    };
+
+                    if (!reverse) {
+                        outgoing.children[index]
+                            ?.querySelectorAll('button')[j]
+                            ?.click();
+                    }
+
+                    schedule();
+                };
+
+                const damage =
+                    document.createElement('span');
+
+                if (result.rolls) {
+                    damage.textContent =
+                        percent(
+                            Math.min(...result.rolls),
+                            result.maxHP
+                        ) + ' - ' +
+                        percent(
+                            Math.max(...result.rolls),
+                            result.maxHP
+                        ) + '%';
+                } else {
+                    damage.textContent = 'Unsupported';
+                }
+
+                row.append(button, damage);
+                box.appendChild(row);
+            });
+
+            grid.appendChild(box);
+        }
+
+        function renderSingle(result) {
+            const line = $('du-final-single');
+            const raw = $('du-final-single-rolls');
+
+            if (!result?.rolls) {
+                line.textContent =
+                    'Unsupported move calculation.';
+                raw.textContent = '';
+                return;
+            }
+
+            line.textContent =
+                description(result) + ': ' +
+                damageRange(
+                    result.rolls, result.maxHP
+                ) + ' -- ' +
+                koText(
+                    result.rolls, result.currentHP
+                );
+
+            raw.textContent =
+                '(' + result.rolls.join(', ') + ')';
+        }
+
+        function renderDouble(a, b) {
+            const line = $('du-final-double');
+            const raw = $('du-final-double-rolls');
+            const count = $('du-final-ko-count');
+
+            if (!a?.rolls || !b?.rolls) {
+                line.textContent =
+                    'Unsupported double-up combination.';
+                raw.textContent = '';
+                count.textContent = '';
+                return;
+            }
+
+            const combined = [];
+
+            for (const x of a.rolls) {
+                for (const y of b.rolls) {
+                    combined.push(x + y);
+                }
+            }
+
+            combined.sort((x, y) => x - y);
+
+            line.textContent =
+                a.source.name + ' ' + a.move.name +
+                ' + ' +
+                b.source.name + ' ' + b.move.name +
+                ' vs. ' + a.target.name + ': ' +
+                damageRange(combined, a.maxHP) +
+                ' -- ' +
+                koText(combined, a.currentHP, true);
+
+            // Display every combined damage roll,
+            // including duplicate values.
+
+            raw.textContent =
+                '(' + combined.join(', ') + ')';
+
+            const successful = combined.filter(
+                damage => damage >= a.currentHP
+            ).length;
+
+            count.textContent =
+                successful + '/' +
+                combined.length +
+                ' rolls KO the target this turn' +
+                ' | Target HP: ' +
+                a.currentHP + '/' + a.maxHP;
+        }
+
+        function refresh() {
+            try {
+                if (window.gen !== 10) {
+                    throw new Error(
+                        'Select CHAMP for double-up.'
+                    );
+                }
+
+                const a = calculate(0, false);
+                const againstA = calculate(0, true);
+
+                const b = calculate(1, false);
+                const againstB = calculate(1, true);
+
+                grid.replaceChildren();
+
+                renderGroup(a, 0, false);
+                renderGroup(againstA, 0, true);
+                renderGroup(b, 1, false);
+                renderGroup(againstB, 1, true);
+
+                const groups = [
+                    [a, againstA],
+                    [b, againstB]
+                ];
+
+                const selected =
+                    groups[focused.attacker][
+                        focused.reverse ? 1 : 0
+                    ][focused.move];
+
+                renderSingle(selected);
+
+                renderDouble(
+                    a[selectedAttack(0)],
+                    b[selectedAttack(1)]
+                );
+
+            } catch (error) {
+                $('du-final-single').textContent =
+                    'Calculation unavailable: ' +
+                    error.message;
+
+                $('du-final-single-rolls').textContent =
+                    '';
+
+                $('du-final-double').textContent = '';
+                $('du-final-double-rolls').textContent = '';
+                $('du-final-ko-count').textContent = '';
+            }
+        }
+
+        let refreshTimer;
+
+        function schedule() {
+            clearTimeout(refreshTimer);
+
+            refreshTimer = setTimeout(
+                refresh, 120
+            );
+        }
+
+        const observer = new MutationObserver(schedule);
+
+        observer.observe(outgoing, {
+            childList: true
+        });
+
+        const incoming = $('du-incoming');
+
+        if (incoming) {
+            observer.observe(incoming, {
+                childList: true
+            });
+        }
+
+        function bindFrame() {
+            const doc = frame.contentDocument;
+
+            if (!doc) return;
+
+            ['input', 'change', 'click', 'keyup']
+                .forEach(event => {
+                    doc.addEventListener(
+                        event, schedule, true
+                    );
+                });
+
+            schedule();
+        }
+
+        ['input', 'change', 'click', 'keyup']
+            .forEach(event => {
+                document.addEventListener(
+                    event, e => {
+                        if (!output.contains(e.target)) {
+                            schedule();
+                        }
+                    }, true
+                );
+            });
+
+        frame.addEventListener('load', bindFrame);
+
+        bindFrame();
+        schedule();
+
+        return true;
+    }
+
+    const timer = setInterval(() => {
+        if (start()) clearInterval(timer);
+    }, 500);
+
+    setTimeout(
+        () => clearInterval(timer),
+        30000
+    );
+})();
